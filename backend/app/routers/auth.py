@@ -116,42 +116,49 @@ def recuperar_senha(
     req: RecuperarSenhaRequest,
     db: Session = Depends(get_db)
 ):
+    import re
+    import secrets
+
     email_clean = (req.email or "").strip().lower()
+    cpf_digitos = re.sub(r"\D", "", req.cpf or "")
+
+    if len(cpf_digitos) != 11:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Informe um CPF válido com 11 dígitos."
+        )
+
     user = db.query(Usuario).filter(func.lower(Usuario.email) == email_clean).first()
     if not user:
-        raise HTTPException(status_code=404, detail="E-mail não encontrado no sistema.")
-
-    # 1. Verificar se o serviço de envio de e-mails (Brevo) está configurado no servidor
-    if not settings.BREVO_API_KEY or not settings.BREVO_API_KEY.strip():
-        logging.error("Recuperação de senha abortada: BREVO_API_KEY não configurada no servidor.")
         raise HTTPException(
-            status_code=503,
-            detail="O serviço de envio de e-mails não está configurado no servidor (variável BREVO_API_KEY ausente). Por favor, informe aos administradores do evento para redefinir sua senha."
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="E-mail ou CPF não conferem com nossos registros."
         )
 
-    # 2. Gerar senha temporária aleatória de 8 caracteres alfanuméricos legíveis
-    import secrets
-    import string
-    alphabet = string.ascii_uppercase + string.digits
-    temp_pw = ''.join(secrets.choice(alphabet) for _ in range(8))
-
-    # 3. Disparar envio do e-mail com a nova senha ANTES de sobrescrever a senha antiga no banco
-    nome_usuario = (user.nome or "").strip() or "Participante"
-    email_enviado = enviar_email_recuperacao_senha(
-        destinatario_email=user.email,
-        destinatario_nome=nome_usuario,
-        nova_senha=temp_pw
-    )
-
-    if not email_enviado:
-        logging.error(f"Falha ao enviar e-mail de recuperação de senha para {user.email}.")
+    cpf_cadastrado = re.sub(r"\D", "", user.cpf or "")
+    if not cpf_cadastrado:
         raise HTTPException(
-            status_code=502,
-            detail="O servidor de e-mail não pôde entregar a mensagem neste momento. Sua senha atual NÃO foi alterada. Verifique se o e-mail está correto ou tente novamente em instantes."
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta conta não possui um CPF cadastrado. Entre em contato com a organização para redefinir sua senha."
         )
 
-    # 4. Somente após confirmação de envio do e-mail, salva a nova senha no banco
+    if cpf_cadastrado != cpf_digitos:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="O e-mail e o CPF informados não conferem. Verifique os dados e tente novamente."
+        )
+
+    # Gerar senha temporária aleatória de 8 caracteres sem caracteres ambíguos (0, O, 1, I, L)
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    temp_pw = "".join(secrets.choice(alphabet) for _ in range(8))
+
+    # Salvar a nova senha diretamente no banco (sem envio de e-mail)
     user.senha_hash = get_password_hash(temp_pw)
     db.commit()
 
-    return {"detail": "Uma nova senha temporária foi enviada para o seu e-mail com sucesso! Verifique sua caixa de entrada e a pasta de spam."}
+    logging.info(f"Nova senha temporária gerada em tela para o usuário {user.email}.")
+
+    return {
+        "detail": "Nova senha gerada com sucesso!",
+        "nova_senha": temp_pw
+    }

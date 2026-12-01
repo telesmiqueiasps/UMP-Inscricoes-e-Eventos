@@ -19,3 +19,4 @@ class LoginRequest(BaseModel):
 
 class RecuperarSenhaRequest(BaseModel):
     email: EmailStr
+    cpf: str
