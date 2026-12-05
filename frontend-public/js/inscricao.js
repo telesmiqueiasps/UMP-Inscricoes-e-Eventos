@@ -424,6 +424,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const hiddenIgreja = document.getElementById('dyn-hidden-igreja');
       const searchIgreja = document.getElementById('dyn-igreja-search');
+      const outraIgrejaInput = document.getElementById('dyn-outra-igreja-input');
       if (hiddenIgreja && (!hiddenIgreja.value || (searchIgreja && searchIgreja.value.trim().toLowerCase() !== hiddenIgreja.value.trim().toLowerCase()))) {
         showToast('Por favor, selecione uma igreja cadastrada na lista ou a opção "Outra".', 'error');
         if (searchIgreja) {
@@ -431,6 +432,18 @@ document.addEventListener('DOMContentLoaded', async () => {
           searchIgreja.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
         return;
+      }
+
+      if (hiddenIgreja && hiddenIgreja.value.trim().toLowerCase() === 'outra') {
+        const nomeOutraIgreja = outraIgrejaInput ? outraIgrejaInput.value.trim() : '';
+        if (!nomeOutraIgreja) {
+          showToast('Por favor, digite o nome da sua igreja.', 'error');
+          if (outraIgrejaInput) {
+            outraIgrejaInput.focus();
+            outraIgrejaInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
       }
 
       // Validação do campo dias de estadia se estiver presente
@@ -449,6 +462,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         const name = input.name.replace('dyn_', '');
         dadosExtrasSalvos[name] = input.value;
       });
+      if (hiddenIgreja && hiddenIgreja.value.trim().toLowerCase() === 'outra' && outraIgrejaInput) {
+        dadosExtrasSalvos.igreja = 'Outra';
+        dadosExtrasSalvos.outra_igreja = outraIgrejaInput.value.trim();
+      } else {
+        delete dadosExtrasSalvos.outra_igreja;
+      }
 
       // Avançar para Etapa 3 (Pagamento)
       aplicarRegrasFormasPagamento();
@@ -996,6 +1015,13 @@ function renderDynamicFormFields() {
               <div id="dyn-igreja-dropdown" class="church-dropdown-menu"></div>
             </div>
             <div id="dyn-igreja-hint" class="church-status-hint" style="display: none;"></div>
+            <div id="dyn-outra-igreja-wrapper" style="display: none; margin-top: 0.75rem;">
+              <label class="form-label" for="dyn-outra-igreja-input"><span>Qual o nome da sua Igreja?</span> <span class="label-required">*</span></label>
+              <div class="input-with-icon">
+                <svg class="input-icon" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <input type="text" id="dyn-outra-igreja-input" name="dyn_outra_igreja" class="form-control" placeholder="Digite o nome completo da sua igreja..." autocomplete="off">
+              </div>
+            </div>
           </div>
         `;
         break;
@@ -1158,9 +1184,12 @@ function renderDynamicFormFields() {
   const inputIgrejaHidden = document.getElementById('dyn-hidden-igreja');
   const dropdownIgreja = document.getElementById('dyn-igreja-dropdown');
   const hintIgreja = document.getElementById('dyn-igreja-hint');
+  const outraIgrejaWrapper = document.getElementById('dyn-outra-igreja-wrapper');
+  const outraIgrejaInput = document.getElementById('dyn-outra-igreja-input');
 
   const valorPresbSalvo = (typeof dadosExtrasSalvos !== 'undefined' && dadosExtrasSalvos && dadosExtrasSalvos.presbiterio) ? dadosExtrasSalvos.presbiterio : '';
   const valorIgrejaSalvo = (typeof dadosExtrasSalvos !== 'undefined' && dadosExtrasSalvos && dadosExtrasSalvos.igreja) ? dadosExtrasSalvos.igreja : '';
+  const valorOutraIgrejaSalvo = (typeof dadosExtrasSalvos !== 'undefined' && dadosExtrasSalvos && dadosExtrasSalvos.outra_igreja) ? dadosExtrasSalvos.outra_igreja : '';
 
   if (selectPresb) {
     carregarPresbiteriosSelect(selectPresb, valorPresbSalvo);
@@ -1174,7 +1203,10 @@ function renderDynamicFormFields() {
       hintIgreja,
       selectPresb,
       valorIgrejaSalvo,
-      valorPresbSalvo
+      valorPresbSalvo,
+      outraIgrejaWrapper,
+      outraIgrejaInput,
+      valorOutraIgrejaSalvo
     );
   }
 
@@ -1308,11 +1340,32 @@ function configurarSelecaoIgrejasEPresbiterios(
   hintEl,
   selectPresbEl,
   valorInicialIgreja = '',
-  valorInicialPresb = ''
+  valorInicialPresb = '',
+  outraWrapperEl = null,
+  outraInputEl = null,
+  valorInicialOutraIgreja = ''
 ) {
   if (!inputSearchEl || !hiddenInputEl || !dropdownEl) return;
 
   let todasIgrejas = [];
+
+  const atualizarCampoOutraIgreja = (isOutra, focar = false, valorPreencher = null) => {
+    if (!outraWrapperEl || !outraInputEl) return;
+    if (isOutra) {
+      outraWrapperEl.style.display = 'block';
+      outraInputEl.required = true;
+      if (valorPreencher !== null) {
+        outraInputEl.value = valorPreencher;
+      }
+      if (focar) {
+        setTimeout(() => outraInputEl.focus(), 60);
+      }
+    } else {
+      outraWrapperEl.style.display = 'none';
+      outraInputEl.required = false;
+      outraInputEl.value = '';
+    }
+  };
 
   const getIgrejasCache = () => {
     try {
@@ -1401,14 +1454,21 @@ function configurarSelecaoIgrejasEPresbiterios(
     dropdownEl.classList.add('show');
   };
 
-  const selecionarIgreja = (igreja) => {
+  const selecionarIgreja = (igreja, opcoes = {}) => {
+    const { focarOutra = true, valorOutra = null } = opcoes;
     hiddenInputEl.value = igreja.nome;
     inputSearchEl.value = igreja.nome;
     dropdownEl.classList.remove('show');
 
+    const isOutra = igreja.nome && igreja.nome.toLowerCase() === 'outra';
+    atualizarCampoOutraIgreja(isOutra, focarOutra, valorOutra);
+
     const presbNome = getPresbiterioNome(igreja);
     if (hintEl) {
-      if (presbNome) {
+      if (isOutra) {
+        hintEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><polyline points="20 6 9 17 4 12"/></svg> Informe abaixo o nome da sua igreja`;
+        hintEl.style.display = 'flex';
+      } else if (presbNome) {
         hintEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><polyline points="20 6 9 17 4 12"/></svg> Vinculada ao <strong>${presbNome}</strong>`;
         hintEl.style.display = 'flex';
       } else {
@@ -1436,6 +1496,7 @@ function configurarSelecaoIgrejasEPresbiterios(
     if (hiddenInputEl.value && hiddenInputEl.value.toLowerCase() !== inputSearchEl.value.trim().toLowerCase()) {
       hiddenInputEl.value = '';
       if (hintEl) hintEl.style.display = 'none';
+      atualizarCampoOutraIgreja(false);
     }
     renderDropdown(inputSearchEl.value);
   });
@@ -1479,16 +1540,34 @@ function configurarSelecaoIgrejasEPresbiterios(
     });
   }
 
-  // Inicializar com cache local imediatamente
-  todasIgrejas = getIgrejasCache();
-  if (valorInicialIgreja && todasIgrejas.length > 0) {
-    const achou = todasIgrejas.find(i => i.nome.toLowerCase() === valorInicialIgreja.toLowerCase());
-    if (achou) selecionarIgreja(achou);
-    else {
+  const aplicarValorInicialIgreja = () => {
+    if (!valorInicialIgreja && !valorInicialOutraIgreja) return;
+    if (valorInicialOutraIgreja || (valorInicialIgreja && valorInicialIgreja.toLowerCase() === 'outra')) {
+      selecionarIgreja(
+        { nome: 'Outra', presbiterio: { nome: 'Outros' } },
+        { focarOutra: false, valorOutra: valorInicialOutraIgreja || '' }
+      );
+      return;
+    }
+    if (todasIgrejas.length > 0) {
+      const achou = todasIgrejas.find(i => i.nome.toLowerCase() === valorInicialIgreja.toLowerCase());
+      if (achou) {
+        selecionarIgreja(achou, { focarOutra: false });
+      } else {
+        selecionarIgreja(
+          { nome: 'Outra', presbiterio: { nome: 'Outros' } },
+          { focarOutra: false, valorOutra: valorInicialIgreja }
+        );
+      }
+    } else {
       hiddenInputEl.value = valorInicialIgreja;
       inputSearchEl.value = valorInicialIgreja;
     }
-  }
+  };
+
+  // Inicializar com cache local imediatamente
+  todasIgrejas = getIgrejasCache();
+  aplicarValorInicialIgreja();
 
   // Carregar e sincronizar com o backend
   const baseUrl = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://ump-inscricoes-e-eventos.onrender.com/api/v1';
@@ -1498,9 +1577,8 @@ function configurarSelecaoIgrejasEPresbiterios(
       if (Array.isArray(data) && data.length > 0) {
         todasIgrejas = data;
         localStorage.setItem('cached_igrejas', JSON.stringify(data));
-        if (valorInicialIgreja && (!hiddenInputEl.value || hiddenInputEl.value !== valorInicialIgreja)) {
-          const achou = todasIgrejas.find(i => i.nome.toLowerCase() === valorInicialIgreja.toLowerCase());
-          if (achou) selecionarIgreja(achou);
+        if ((valorInicialIgreja || valorInicialOutraIgreja) && !hiddenInputEl.value) {
+          aplicarValorInicialIgreja();
         }
       }
     })
