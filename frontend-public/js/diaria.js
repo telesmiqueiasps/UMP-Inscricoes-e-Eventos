@@ -94,6 +94,30 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
+    // Verificar se as vagas do evento estão totalmente esgotadas
+    const isSoldOutGeral = eventoAtual.tipo_vagas !== 'GENERO' && eventoAtual.max_participantes && eventoAtual.vagas_restantes !== null && eventoAtual.vagas_restantes <= 0;
+    const isSoldOutGenero = eventoAtual.tipo_vagas === 'GENERO' && (
+      (eventoAtual.vagas_restantes_masculinas !== null && eventoAtual.vagas_restantes_masculinas <= 0) &&
+      (eventoAtual.vagas_restantes_femininas !== null && eventoAtual.vagas_restantes_femininas <= 0)
+    );
+    if (isSoldOutGeral || isSoldOutGenero) {
+      if (step1) step1.style.display = 'none';
+      if (step2) step2.style.display = 'none';
+      if (step3) step3.style.display = 'none';
+      if (step4) step4.style.display = 'none';
+      eventSummary.innerHTML = `
+        <div style="text-align: center; padding: 2.5rem 1.5rem;">
+          <div style="display: flex; justify-content: center; margin-bottom: 1rem;">
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          </div>
+          <h2 style="font-size: 1.5rem; font-weight: 700; color: #EF4444;">Vagas Esgotadas!</h2>
+          <p style="color: var(--text-muted); margin-top: 0.5rem;">Infelizmente todas as vagas para este evento já foram preenchidas.</p>
+          <a href="evento.html?id=${eventoId}" class="btn btn-outline" style="margin-top: 1.5rem; display: inline-block;">Voltar para o Evento</a>
+        </div>
+      `;
+      return;
+    }
+
     // Renderizar resumo do evento
     const fotosList = eventoAtual.fotos ? eventoAtual.fotos.split(',').filter(f => f.trim() !== '') : [];
     const bannerUrl = fotosList.find(url => !isVideoUrl(url)) || fotosList[0];
@@ -1019,15 +1043,14 @@ function renderDynamicFormFields() {
   const noFieldsMsg = document.getElementById('no-fields-msg');
   if (!listContainer || !container || !eventoAtual) return;
 
-  const fieldsStr = eventoAtual.campos_formulario_diaria;
-  if (!fieldsStr) {
-    container.style.display = 'none';
-    listContainer.innerHTML = '';
-    if (noFieldsMsg) noFieldsMsg.style.display = 'block';
-    return;
+  const fieldsStr = eventoAtual.campos_formulario_diaria || '';
+  const fields = fieldsStr.split(',').map(f => f.trim()).filter(f => f !== '');
+
+  // Se o evento controla vagas por gênero, garante que o campo Gênero sempre apareça
+  if (eventoAtual.tipo_vagas === 'GENERO' && !fields.includes('genero')) {
+    fields.unshift('genero');
   }
 
-  const fields = fieldsStr.split(',').filter(f => f.trim() !== '');
   if (fields.length === 0) {
     container.style.display = 'none';
     listContainer.innerHTML = '';
@@ -1065,18 +1088,37 @@ function renderDynamicFormFields() {
           </div>
         `;
         break;
-      case 'genero':
+      case 'genero': {
+        let mascOpt = '<option value="Masculino">Masculino</option>';
+        let femOpt = '<option value="Feminino">Feminino</option>';
+        if (eventoAtual.tipo_vagas === 'GENERO') {
+          if (eventoAtual.vagas_restantes_masculinas !== null && eventoAtual.vagas_restantes_masculinas !== undefined) {
+            if (eventoAtual.vagas_restantes_masculinas <= 0) {
+              mascOpt = '<option value="Masculino" disabled>Masculino (Vagas Esgotadas)</option>';
+            } else {
+              mascOpt = `<option value="Masculino">Masculino (${eventoAtual.vagas_restantes_masculinas} vagas restantes)</option>`;
+            }
+          }
+          if (eventoAtual.vagas_restantes_femininas !== null && eventoAtual.vagas_restantes_femininas !== undefined) {
+            if (eventoAtual.vagas_restantes_femininas <= 0) {
+              femOpt = '<option value="Feminino" disabled>Feminino (Vagas Esgotadas)</option>';
+            } else {
+              femOpt = `<option value="Feminino">Feminino (${eventoAtual.vagas_restantes_femininas} vagas restantes)</option>`;
+            }
+          }
+        }
         fieldHTML = `
           <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label">Gênero *</label>
             <select name="dyn_genero" class="form-control dyn-input" required>
               <option value="">Selecione...</option>
-              <option value="Masculino">Masculino</option>
-              <option value="Feminino">Feminino</option>
+              ${mascOpt}
+              ${femOpt}
             </select>
           </div>
         `;
         break;
+      }
       case 'tamanho_camiseta':
         fieldHTML = `
           <div class="form-group" style="margin-bottom: 0;">

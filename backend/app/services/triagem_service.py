@@ -80,19 +80,13 @@ def converter_triagem_em_inscricao(
     if not evento:
         raise HTTPException(status_code=404, detail="Evento não encontrado para esta triagem.")
 
-    # 1. Verificar se há vaga disponível no evento
-    if evento.max_participantes:
-        total_inscritos = db.query(Inscricao).filter(
-            Inscricao.evento_id == evento.id,
-            Inscricao.status != "CANCELADA"
-        ).count()
-
-        if total_inscritos >= evento.max_participantes:
-            logger.error(f"Inscrição não pôde ser convertida: vagas esgotadas para evento #{evento.id}")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Infelizmente as vagas para este evento foram esgotadas."
-            )
+    # 1. Verificar se há vaga disponível no evento (respeitando limite por gênero e por dia)
+    from app.services.vagas_service import validar_vagas_disponiveis
+    try:
+        validar_vagas_disponiveis(evento, triagem.dados_extras, db)
+    except HTTPException:
+        logger.error(f"Inscrição não pôde ser convertida: vagas esgotadas para evento #{evento.id}")
+        raise
 
     # Garantir sincronização com o valor vigente do evento antes da conversão
     if evento.valor is not None and triagem.valor_total != evento.valor and triagem.status == "PENDENTE_PAGAMENTO":

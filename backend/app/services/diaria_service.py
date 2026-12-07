@@ -183,6 +183,10 @@ def criar_ou_atualizar_triagem_diaria(
 
     dias_selecionados = dias_limpos
 
+    # 4. Validar limite de vagas (por gênero e por dia, unificando integrais + diárias)
+    from app.services.vagas_service import validar_vagas_disponiveis
+    validar_vagas_disponiveis(evento, dados_extras, db, dias_solicitados=dias_selecionados)
+
     combo_id = dados_extras.get("combo_id") if isinstance(dados_extras, dict) else None
     valor_total = calcular_total_diarias(evento, dias_selecionados, combo_id=combo_id)
     if valor_total <= 0:

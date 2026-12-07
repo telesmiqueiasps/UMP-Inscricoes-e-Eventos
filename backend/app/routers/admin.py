@@ -31,40 +31,15 @@ router = APIRouter(tags=["Administração e Eventos"])
 
 
 def calcular_metricas_vagas(ev: Evento, db: Session) -> Evento:
-    inscricoes_ativas = db.query(Inscricao).filter(
-        Inscricao.evento_id == ev.id,
-        Inscricao.status != "CANCELADA"
-    ).all()
+    from app.services.vagas_service import calcular_ocupacao_evento
 
-    total_inscritos = len(inscricoes_ativas)
-    total_masc = 0
-    total_fem = 0
-
-    for ins in inscricoes_ativas:
-        ext = ins.dados_extras or {}
-        genero = (ext.get("genero") or ext.get("sexo") or "").strip().lower()
-        if genero.startswith("m"):
-            total_masc += 1
-        elif genero.startswith("f"):
-            total_fem += 1
-
-    ev.total_inscritos = total_inscritos
-    ev.total_inscritos_masculino = total_masc
-    ev.total_inscritos_feminino = total_fem
-
-    tipo = getattr(ev, "tipo_vagas", "GERAL") or "GERAL"
-    if tipo == "GENERO":
-        ev.vagas_restantes_masculinas = max(0, ev.vagas_masculinas - total_masc) if ev.vagas_masculinas is not None else None
-        ev.vagas_restantes_femininas = max(0, ev.vagas_femininas - total_fem) if ev.vagas_femininas is not None else None
-        if ev.vagas_masculinas is not None or ev.vagas_femininas is not None:
-            ev.vagas_restantes = (ev.vagas_restantes_masculinas or 0) + (ev.vagas_restantes_femininas or 0)
-        else:
-            ev.vagas_restantes = None
-    else:
-        ev.vagas_restantes = (ev.max_participantes - total_inscritos) if ev.max_participantes is not None else None
-        ev.vagas_restantes_masculinas = None
-        ev.vagas_restantes_femininas = None
-
+    ocupacao = calcular_ocupacao_evento(ev, db)
+    ev.total_inscritos = ocupacao["total_inscritos"]
+    ev.total_inscritos_masculino = ocupacao["total_inscritos_masculino"]
+    ev.total_inscritos_feminino = ocupacao["total_inscritos_feminino"]
+    ev.vagas_restantes = ocupacao["vagas_restantes"]
+    ev.vagas_restantes_masculinas = ocupacao["vagas_restantes_masculinas"]
+    ev.vagas_restantes_femininas = ocupacao["vagas_restantes_femininas"]
     return ev
 
 
@@ -633,9 +608,16 @@ def obter_dashboard_stats_evento(
                 lotacao_dias_map[matched_key]["total"] += 1
                 lotacao_dias_map[matched_key][g_key] += 1
 
-    # Adicionar Diaristas se confirmadas
+    # Adicionar Diaristas se confirmadas (respeitando gênero real)
     for dia_ins in diarias:
         if dia_ins.status == "CONFIRMADA":
+            ext_d = dia_ins.dados_extras if isinstance(dia_ins.dados_extras, dict) else {}
+            sexo_d = get_campo(ext_d, "genero", "sexo")
+            g_key_d = (
+                "masculino"
+                if (sexo_d and sexo_d.strip().lower().startswith("m"))
+                else ("feminino" if (sexo_d and sexo_d.strip().lower().startswith("f")) else "outro")
+            )
             dias_selec = dia_ins.dias_selecionados
             if isinstance(dias_selec, list):
                 for d_str in dias_selec:
@@ -643,7 +625,7 @@ def obter_dashboard_stats_evento(
                     if d_iso in lotacao_dias_map:
                         lotacao_dias_map[d_iso]["total"] += 1
                         lotacao_dias_map[d_iso]["diaristas"] += 1
-                        lotacao_dias_map[d_iso]["outro"] += 1
+                        lotacao_dias_map[d_iso][g_key_d] += 1
 
     tipo_vagas = evento.tipo_vagas or "GERAL"
     vagas_masc = evento.vagas_masculinas

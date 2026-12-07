@@ -15,6 +15,7 @@ from app.schemas.inscricao import (
 )
 from app.services.email import enviar_email_inscricao
 from app.services.igreja_service import validar_igreja_dados_extras
+from app.services.vagas_service import validar_vagas_disponiveis
 from datetime import datetime
 
 router = APIRouter(prefix="/inscricoes", tags=["Inscrições"])
@@ -28,43 +29,8 @@ def validar_vagas_e_pagamento_evento(evento: Evento, dados_extras: dict, forma_p
             detail="A opção de parcelamento via carnê/boleto não está disponível para este evento."
         )
 
-    # 2. Validar limite de vagas
-    tipo_vagas = getattr(evento, "tipo_vagas", "GERAL") or "GERAL"
-    inscricoes_ativas = db.query(Inscricao).filter(
-        Inscricao.evento_id == evento.id,
-        Inscricao.status != "CANCELADA"
-    ).all()
-
-    if tipo_vagas == "GENERO":
-        ext = dados_extras or {}
-        genero = (ext.get("genero") or ext.get("sexo") or "").strip().lower()
-        if not genero:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="O preenchimento do campo Gênero é obrigatório para inscrição neste evento."
-            )
-
-        if genero.startswith("f"):
-            count_fem = sum(1 for ins in inscricoes_ativas if (ins.dados_extras or {}).get("genero", "").strip().lower().startswith("f") or (ins.dados_extras or {}).get("sexo", "").strip().lower().startswith("f"))
-            if evento.vagas_femininas is not None and count_fem >= evento.vagas_femininas:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Infelizmente as vagas femininas para este evento foram esgotadas."
-                )
-        elif genero.startswith("m"):
-            count_masc = sum(1 for ins in inscricoes_ativas if (ins.dados_extras or {}).get("genero", "").strip().lower().startswith("m") or (ins.dados_extras or {}).get("sexo", "").strip().lower().startswith("m"))
-            if evento.vagas_masculinas is not None and count_masc >= evento.vagas_masculinas:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Infelizmente as vagas masculinas para este evento foram esgotadas."
-                )
-    else:
-        if evento.max_participantes:
-            if len(inscricoes_ativas) >= evento.max_participantes:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Infelizmente as vagas para este evento foram esgotadas."
-                )
+    # 2. Validar limite de vagas (unificado: integral + diárias, geral + por dia + por gênero)
+    validar_vagas_disponiveis(evento, dados_extras, db)
 
 
 @router.post("", response_model=InscricaoResponse, status_code=status.HTTP_201_CREATED)
